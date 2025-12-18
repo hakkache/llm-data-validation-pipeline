@@ -1,0 +1,81 @@
+services:
+  # Ollama LLM Service
+  ollama:
+    image: ollama/ollama:latest
+    container_name: dq_ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    environment:
+      - OLLAMA_HOST=0.0.0.0
+    networks:
+      - dq_network
+    healthcheck:
+      test: ["CMD-SHELL", "ollama list || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: '4'
+          memory: 8G
+        reservations:
+          cpus: '2'
+          memory: 4G
+
+  # Data Quality Pipeline
+  data-quality:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: dq_pipeline
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      - OLLAMA_HOST=http://ollama:11434
+      - SPARK_DRIVER_MEMORY=2g
+      - SPARK_EXECUTOR_MEMORY=2g
+      - LOG_LEVEL=INFO
+    volumes:
+      - ./data:/app/data:ro
+      - ./outputs:/app/outputs
+      - ./logs:/app/logs
+      - ./config:/app/config:ro
+    networks:
+      - dq_network
+    command: ["python", "main.py", "--config", "/app/config/pipeline_config.yaml"]
+
+  # Optional: Jupyter Notebook for interactive exploration
+  jupyter:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: dq_jupyter
+    depends_on:
+      - ollama
+    ports:
+      - "8888:8888"
+    environment:
+      - OLLAMA_HOST=http://ollama:11434
+      - JUPYTER_ENABLE_LAB=yes
+    volumes:
+      - ./data:/app/data
+      - ./outputs:/app/outputs
+      - ./notebooks:/app/notebooks
+      - ./src:/app/src
+      - ./config:/app/config
+    networks:
+      - dq_network
+    command: ["jupyter", "lab", "--ip=0.0.0.0", "--port=8888", "--no-browser", "--allow-root", "--NotebookApp.token=''"]
+
+volumes:
+  ollama_data:
+    driver: local
+
+networks:
+  dq_network:
+    driver: bridge

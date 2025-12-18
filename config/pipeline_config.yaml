@@ -1,0 +1,257 @@
+# Data Quality Pipeline Configuration
+pipeline:
+  name: "Amazon Data Quality Pipeline"
+  version: "2.0.0"
+  description: "Docker-based hybrid quality pipeline with Ollama LLM"
+
+# Data Source Configuration
+data:
+  input_path: "/app/data/Amazon.csv"
+  file_format: "csv"
+  options:
+    header: true
+    inferSchema: true
+    encoding: "utf-8"
+
+# Spark Configuration
+spark:
+  app_name: "DataQualityPipeline"
+  master: "local[*]"  # Use all available cores
+  config:
+    spark.driver.memory: "2g"
+    spark.executor.memory: "2g"
+    spark.sql.shuffle.partitions: "10"
+    spark.default.parallelism: "10"
+    spark.sql.adaptive.enabled: "true"
+    spark.sql.adaptive.coalescePartitions.enabled: "true"
+
+# Ollama LLM Configuration
+llm:
+  enabled: true
+  host: "http://ollama:11434"
+  model: "llama3.1:8b"  # Options: llama3.1:8b, llama3.1:70b, mistral, codellama
+  temperature: 0.1
+  timeout: 120
+  max_retries: 3
+  sample_size: 20
+  
+  analysis:
+    anomaly_detection: true
+    root_cause_analysis: true
+    suggest_new_rules: true
+    generate_cleaning_strategy: true
+    explain_quality_score: true
+
+# Quality Rules
+quality_rules:
+  # Completeness Checks
+  completeness:
+    - column: "OrderID"
+      rule: "not_null"
+      threshold: 1.0
+      severity: "critical"
+      description: "Order ID must be present"
+      
+    - column: "CustomerID"
+      rule: "not_null"
+      threshold: 0.99
+      severity: "high"
+      description: "Customer ID should be present"
+      
+    - column: "ProductID"
+      rule: "not_null"
+      threshold: 1.0
+      severity: "critical"
+      description: "Product ID must be present"
+      
+    - column: "TotalAmount"
+      rule: "not_null"
+      threshold: 0.99
+      severity: "high"
+      description: "Total amount should be present"
+      
+    - column: "ProductName"
+      rule: "not_null"
+      threshold: 0.99
+      severity: "high"
+      description: "Product name should be present"
+      
+    - column: "Category"
+      rule: "not_null"
+      threshold: 0.99
+      severity: "high"
+      description: "Category should be present"
+      
+    - column: "OrderStatus"
+      rule: "not_null"
+      threshold: 1.0
+      severity: "critical"
+      description: "Order status must be present"
+      
+    - column: "CustomerName"
+      rule: "not_null"
+      threshold: 0.95
+      severity: "medium"
+      description: "Customer name should be present"
+
+  # Validity Checks
+  validity:
+    - column: "Quantity"
+      rule: "greater_than"
+      value: 0
+      threshold: 0.99
+      severity: "high"
+      description: "Quantity must be positive"
+      
+    - column: "UnitPrice"
+      rule: "greater_than"
+      value: 0
+      threshold: 0.99
+      severity: "high"
+      description: "Unit price must be positive"
+      
+    - column: "Discount"
+      rule: "between"
+      min_value: 0
+      max_value: 0.5
+      threshold: 0.95
+      severity: "medium"
+      description: "Discount must be between 0 and 50%"
+      
+    - column: "Tax"
+      rule: "greater_than_or_equal"
+      value: 0
+      threshold: 0.99
+      severity: "medium"
+      description: "Tax must be non-negative"
+      
+    - column: "ShippingCost"
+      rule: "greater_than_or_equal"
+      value: 0
+      threshold: 0.99
+      severity: "medium"
+      description: "Shipping cost must be non-negative"
+      
+    - column: "OrderStatus"
+      rule: "in_set"
+      allowed_values: ["Delivered", "Shipped", "Pending", "Cancelled", "Returned"]
+      threshold: 0.99
+      severity: "high"
+      description: "Order status must be valid"
+      
+    - column: "PaymentMethod"
+      rule: "in_set"
+      allowed_values: ["Credit Card", "Debit Card", "Amazon Pay", "Cash on Delivery", "UPI", "Net Banking"]
+      threshold: 0.95
+      severity: "medium"
+      description: "Payment method must be valid"
+      
+    - column: "Category"
+      rule: "in_set"
+      allowed_values: ["Electronics", "Clothing", "Home & Kitchen", "Books", "Toys & Games", "Sports & Outdoors"]
+      threshold: 0.99
+      severity: "high"
+      description: "Product category must be valid"
+      
+    - column: "TotalAmount"
+      rule: "greater_than"
+      value: 0
+      threshold: 0.99
+      severity: "high"
+      description: "Total amount must be positive"
+      
+    - column: "Quantity"
+      rule: "between"
+      min_value: 1
+      max_value: 10
+      threshold: 0.95
+      severity: "medium"
+      description: "Quantity should be between 1 and 10"
+
+  # Uniqueness Checks
+  uniqueness:
+    - column: "OrderID"
+      rule: "unique"
+      threshold: 1.0
+      severity: "critical"
+      description: "Order ID must be unique"
+
+  # Consistency Checks
+  consistency:
+    - name: "total_amount_calculation"
+      rule: "custom_sql"
+      expression: "ABS(TotalAmount - ((Quantity * UnitPrice * (1 - Discount)) + Tax + ShippingCost)) < 0.01"
+      threshold: 0.90
+      severity: "medium"
+      description: "Total amount should match calculated value"
+
+  # Statistical Checks
+  statistical:
+    - column: "UnitPrice"
+      rule: "iqr_outliers"
+      iqr_multiplier: 1.5
+      action: "flag"
+      severity: "low"
+      description: "Detect price outliers using IQR method"
+      
+    - column: "Quantity"
+      rule: "iqr_outliers"
+      iqr_multiplier: 3.0
+      action: "flag"
+      severity: "low"
+      description: "Detect quantity outliers"
+      
+    - column: "TotalAmount"
+      rule: "iqr_outliers"
+      iqr_multiplier: 1.5
+      action: "flag"
+      severity: "low"
+      description: "Detect total amount outliers"
+
+# Remediation Configuration
+remediation:
+  auto_fix:
+    enabled: true
+    rules:
+      - issue: "trailing_spaces"
+        action: "trim"
+        columns: ["CustomerName", "ProductName", "City", "State", "Country"]
+        
+      - issue: "case_inconsistency"
+        action: "standardize_case"
+        case_type: "title"
+        columns: ["City", "State", "Country"]
+        
+      - issue: "null_replacement"
+        action: "fill_null"
+        value: 0
+        columns: ["Discount", "Tax"]
+  
+  quarantine:
+    enabled: true
+    critical_violations_only: true
+    output_path: "/app/outputs/quarantine"
+    format: "parquet"
+
+# Output Configuration
+output:
+  reports:
+    path: "/app/outputs/reports"
+    format: "json"
+    include_llm_insights: true
+    
+  metrics:
+    path: "/app/outputs/metrics"
+    format: "json"
+    
+  cleaned_data:
+    path: "/app/outputs/cleaned"
+    format: "parquet"
+    mode: "overwrite"
+
+# Logging Configuration
+logging:
+  level: "INFO"
+  format: "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+  file: "/app/logs/pipeline.log"
+  console: true
